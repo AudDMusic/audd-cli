@@ -168,6 +168,33 @@ var migrations = []string{
 	// timestamp in between.
 	`UPDATE plays SET ts = -(ts + 10800) WHERE ts >= 1791763200;
 	UPDATE plays SET ts = -ts WHERE ts < 0;`,
+	// An audd from before the UTC reading can still be running after an
+	// update (a recorder nobody restarted, a now-playing page left open),
+	// and it keeps storing plays three hours early. Such a program does not
+	// know the utc column, so its plays arrive without a value there: the
+	// trigger stores them the way the migration above left the stored
+	// ones, and drops the row as it was given. (The plays stored before
+	// this migration have no value there either; they have been moved.)
+	`ALTER TABLE plays ADD COLUMN utc INTEGER;
+	CREATE TRIGGER plays_from_older_audd BEFORE INSERT ON plays WHEN NEW.utc IS NULL
+	BEGIN
+		INSERT OR IGNORE INTO plays
+			(radio_id, ts, play_length, artist, title, album, label, release_date, isrc, upc, song_link, score, raw, recorded_at, utc)
+			VALUES (NEW.radio_id, NEW.ts + CASE WHEN NEW.ts >= 1791763200 THEN 10800 ELSE 0 END, NEW.play_length,
+				NEW.artist, NEW.title, NEW.album, NEW.label, NEW.release_date, NEW.isrc, NEW.upc, NEW.song_link, NEW.score,
+				NEW.raw, NEW.recorded_at, 1);
+		SELECT RAISE(IGNORE);
+	END;`,
+	// An audd from before the UTC reading marked a stream as recorded from
+	// its oldest recent result on, at the time it read for that play: three
+	// hours early. A period that starts exactly three hours before a play
+	// of its stream, with no play of the stream in those three hours,
+	// starts at that play: nothing before it was recorded.
+	`UPDATE recorded SET from_ts = min(from_ts + 10800, to_ts)
+	WHERE from_ts >= 1791763200
+		AND EXISTS (SELECT 1 FROM plays WHERE plays.radio_id = recorded.radio_id AND plays.ts = recorded.from_ts + 10800)
+		AND NOT EXISTS (SELECT 1 FROM plays WHERE plays.radio_id = recorded.radio_id
+			AND plays.ts >= recorded.from_ts AND plays.ts < recorded.from_ts + 10800);`,
 }
 
 // Open opens DataDir()/streams-<profile>.db.
@@ -201,8 +228,8 @@ func (s *Store) AddPlay(p Play) (inserted bool, err error) {
 		raw = string(p.Raw)
 	}
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO plays
-		(radio_id, ts, play_length, artist, title, album, label, release_date, isrc, upc, song_link, score, raw, recorded_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(radio_id, ts, play_length, artist, title, album, label, release_date, isrc, upc, song_link, score, raw, recorded_at, utc)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		p.RadioID, p.Timestamp.Unix(), p.PlayLength, p.Artist, p.Title, p.Album, p.Label, p.ReleaseDate,
 		p.ISRC, p.UPC, p.SongLink, p.Score, raw, s.Now().Unix())
 	if err != nil {
