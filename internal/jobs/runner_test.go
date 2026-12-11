@@ -298,6 +298,7 @@ func TestStdinInputsAreNotMatchedOrResumed(t *testing.T) {
 	// ...and resuming it after the spooled audio is gone says why.
 	os.Remove(paths[1])
 	ta.stdout.Reset()
+	ta.Flags.MaxRequests = 5 // the job's first limit is used up
 	_, err = RunBatch(context.Background(), ta.App, app.BatchOptions{ResumeID: sum.JobID})
 	if exitOf(err) != output.ExitPartial {
 		t.Fatalf("resume: %v", err)
@@ -1207,7 +1208,7 @@ func TestResumeWaitingAtPromptDoesNotResendWhatAnotherProcessFinished(t *testing
 	if f.totalRequests() != 1 {
 		t.Fatalf("first run sent %d", f.totalRequests())
 	}
-	ta.Flags.MaxRequests = 0
+	ta.Flags.MaxRequests = 10 // the job's first limit is used up
 
 	// Process A waits at the prompt while process B resumes and finishes
 	// the same job.

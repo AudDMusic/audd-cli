@@ -233,6 +233,10 @@ are sent again only with --retry-all-failed.
 A job started with --no-cache does not read the cache when it is resumed
 either; --no-cache asks for that when resuming any job.
 
+A job that was given --max-requests continues under what is left of that
+limit, and stops with exit 6 when nothing is left. --max-requests N gives
+the job N more requests.
+
 Results stream as each file finishes: with --format json or jsonl (the
 default when piped) the output is JSON lines: one "result" line per file and
 a final "summary" line. For the whole job as one document, use audd jobs show.`,

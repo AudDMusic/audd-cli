@@ -14,6 +14,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/AudDMusic/audd-cli/internal/jobs"
 	"github.com/AudDMusic/audd-cli/internal/output"
 	"github.com/AudDMusic/audd-cli/internal/streams"
 )
@@ -695,6 +696,9 @@ type historySection struct {
 	resume  bool // showing a resumed job
 	retry   bool // the resume retries failed files
 	runArgs []string
+	// usedUp is what the dry run said when the job had nothing left of its
+	// --max-requests; the next dialog offers a new limit.
+	usedUp string
 }
 
 func newHistorySection(h *home) section {
@@ -807,6 +811,9 @@ func (s *historySection) startResume(id string, retry bool) tea.Cmd {
 	return s.panel.start(runReq{args: append(slices.Clone(s.runArgs), "--dry-run"), format: "table", tag: "resume-plan"})
 }
 
+// testTokenResumeNote is said before resuming a job with the test token.
+const testTokenResumeNote = "The test token allows 10 requests a day; a longer run stops after the daily limit. Use your own token: Account › API token, or sign in."
+
 // askResume asks before resuming, with the plan.
 func (s *historySection) askResume(plan string) tea.Cmd {
 	id, retry := s.runArgs[2], s.retry
@@ -822,9 +829,41 @@ func (s *historySection) askResume(plan string) tea.Cmd {
 		}
 	}
 	if s.h.testToken {
-		notes = append(notes, "The test token allows 10 requests a day; a longer run stops after the daily limit. Use your own token: Account › API token, or sign in.")
+		notes = append(notes, testTokenResumeNote)
 	}
 	args := s.runArgs
+	return s.h.askFirst(&confirmState{
+		owner:    "recognitions",
+		question: question,
+		notes:    notes,
+		action:   map[bool]string{true: "Retry failed files", false: "Resume"}[retry],
+		command:  displayCommand(args),
+		cancel:   "Cancelled. Nothing was sent.",
+		onCancel: func() { s.h.focusButtonPrefix(label) },
+		yes: func() tea.Cmd {
+			s.resume = true
+			s.bs = &batchState{jobID: id, selectable: true, inJobs: true}
+			return s.panel.start(runReq{args: args, format: "jsonl", stream: true, spends: true, agreed: true})
+		},
+	})
+}
+
+// askNewLimit asks before resuming a job that has used up its
+// --max-requests: yes allows the requests the files left need, which is
+// what plan says.
+func (s *historySection) askNewLimit(plan jobs.Plan) tea.Cmd {
+	id, retry := s.runArgs[2], s.retry
+	label := map[bool]string{true: "Retry", false: "Resume"}[retry]
+	more := "allowing " + output.Plural(plan.Requests, "more request")
+	question := "Resume job " + id + ", " + more + "?"
+	if retry {
+		question = "Retry the failed files of job " + id + ", " + more + "?"
+	}
+	notes := []string{s.usedUp + ".", "Plan: " + plan.Line() + "."}
+	if s.h.testToken {
+		notes = append(notes, testTokenResumeNote)
+	}
+	args := append(slices.Clone(s.runArgs), "--max-requests", strconv.Itoa(plan.Requests))
 	return s.h.askFirst(&confirmState{
 		owner:    "recognitions",
 		question: question,
@@ -847,9 +886,37 @@ func (s *historySection) update(msg tea.Msg) tea.Cmd {
 			res := s.panel.res
 			s.panel.res = nil
 			if res.err != nil {
+				if res.err.Code == "max_requests_reached" && strings.HasPrefix(res.err.Hint, "audd jobs resume") {
+					// The job has used up its --max-requests, so nothing
+					// can be sent. Work out what the files left need (the
+					// plan under a limit nothing reaches) and offer that
+					// as the new limit. The plan in the dialog says how
+					// much that is, so the message keeps only the reason.
+					s.usedUp, _, _ = strings.Cut(capFirst(res.err.Message), "; what is left needs")
+					return s.panel.start(runReq{args: append(slices.Clone(s.runArgs), "--dry-run", "--max-requests", strconv.Itoa(1<<30)), tag: "resume-limit"})
+				}
 				return s.h.setFlash(capFirst(res.err.Message))
 			}
 			return s.askResume(res.stdout + "\n" + res.stderr)
+		}
+		if done && s.panel.run != nil && s.panel.run.req.tag == "resume-limit" {
+			res := s.panel.res
+			s.panel.res = nil
+			if res.err != nil {
+				return s.h.setFlash(capFirst(res.err.Message))
+			}
+			var doc struct {
+				Endpoint string    `json:"endpoint"`
+				Plan     jobs.Plan `json:"plan"`
+			}
+			if json.Unmarshal([]byte(strings.TrimSpace(res.stdout)), &doc) != nil || doc.Plan.Requests < 1 {
+				// How much the files left need is not known (URLs of
+				// unknown length, scanned without --limit): the new
+				// limit is a number to choose, on the command line.
+				return s.h.setFlash(s.usedUp + ". In a terminal: audd " + strings.Join(s.runArgs, " ") + " --max-requests N")
+			}
+			doc.Plan.Endpoint, doc.Plan.MaxRequests = doc.Endpoint, 0
+			return s.askNewLimit(doc.Plan)
 		}
 		if l, ok := msg.(runLineMsg); ok && l.pending == nil && s.bs != nil {
 			s.bs.add(l.line)

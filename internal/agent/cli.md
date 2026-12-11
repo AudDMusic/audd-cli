@@ -78,16 +78,16 @@ confirmations: it asks before spending more than one request and never adds
 
 Menu on the left, page on the right. Arrows move, Enter goes in, Esc comes
 back. On the sidebar, up and down pick a section and right or Enter opens it.
-Help, Streams, Recognitions, and Account have a tab bar: left and right
-switch tabs, and down or Enter goes into the page. On a page, up and down move
-through the list or form, right or Enter opens the selected item, and up from
-the top goes back to the tab bar. Left and Esc go back one level: from details
-to the list, to the tab bar, then to the sidebar (or to the screen a Help step
-or a hint came from). Inside typed text left moves the cursor; on a choice,
-left and right change it, and left on its first option goes back. `[` and
-`]` switch tabs from anywhere. The path at
-the top of the page shows where you are, and the line above the key hints
-says what just happened.
+Recognize, Streams, Recognitions, Account, and Help have a tab bar: left and
+right switch tabs, and down or Enter goes into the page. On a page, up and
+down move through the list or form, right or Enter opens the selected item,
+and up from the top goes back to the tab bar. Left and Esc go back one level:
+from details to the list, to the tab bar, then to the sidebar (or to the
+screen a Help step or a hint came from). Inside typed text left moves the
+cursor; on a choice, left and right change it, and left on its first option
+goes back. `[` and `]` switch tabs from anywhere but a text field, where they
+are typed. The path at the top of the page shows where you are, and the line
+above the key hints says what just happened.
 
 What a page can do is on buttons under it: Tab (or down from the end of the
 page) reaches them, left and right move between them, and Enter presses one.
@@ -219,7 +219,7 @@ is what this run used.
 
 ### Results cache
 
-Results are cached for each account by file contents (URLs for 24 hours,
+Results are cached for each API token by file contents (URLs for 24 hours,
 no-matches for 7 days). Recognizing the same audio again is free and marked
 `"cached": true`. `audd catalog add` drops the cached results of the song it
 adds. `--no-cache` sends it anyway; `audd cache clear` empties the cache.
@@ -233,7 +233,9 @@ adds. `--no-cache` sends it anyway; `audd cache clear` empties the cache.
   With `--format jsonl` it is one line with `"type":"event"` and
   `"event":"dry_run"`, so it is never counted as a file's result.
 - `--max-requests N` stops before spending more than N requests (exit 6). A
-  stopped batch can be resumed. `audd config set max_requests N` sets a default.
+  stopped batch can be resumed: `audd jobs resume <id>` continues under what is
+  left of the limit, and with `--max-requests N` the job gets N more requests.
+  `audd config set max_requests N` sets a default for every run.
 - Commands that can spend more than one request show a plan and ask to confirm.
   Without a terminal they need `--yes`.
 - A single standard recognition never asks.
@@ -302,7 +304,7 @@ CI (when `CI` or another CI variable is set). `AUDD_NO_BACKGROUND_RECORDER=1`
 keeps it from starting by itself in one shell or container, as
 `streams.background_recorder false` does for a profile; `audd streams recorder
 start` still starts it.
-After an update, the next `audd` command restarts a background recorder that
+After an update, the next streams command restarts a background recorder that
 the older version started.
 
 `audd streams watch --forward-to http://localhost:8080/callback` and

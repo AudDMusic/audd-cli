@@ -83,6 +83,11 @@ type Job struct {
 	// the file (see Item.BudgetLimit).
 	BudgetLimitedFiles int    `json:"budget_limited_files"`
 	Status             string `json:"status"`
+	// MaxRequests is the --max-requests the job's last run was given (0:
+	// none), and MaxRequestsBase what the job had used by then (see
+	// budgetUsed): audd jobs resume continues under what is left of it.
+	MaxRequests     int `json:"-"`
+	MaxRequestsBase int `json:"-"`
 }
 
 // Item is one input of a job.
@@ -113,6 +118,12 @@ type Item struct {
 	// sent for a file of unknown length: the result covers at most the
 	// first BudgetLimit 12-second chunks, so it may be partial.
 	BudgetLimit int `json:"budget_limit,omitempty"`
+	// Unrecorded counts the requests reserved for sends whose outcome was
+	// never saved: audd died while they were out, so AudD may have counted
+	// them, and the job's --max-requests keeps counting them. The record
+	// saved before a request goes out adds its reservation; saving the
+	// outcome takes it back.
+	Unrecorded int `json:"-"`
 }
 
 var migrations = []string{`
@@ -144,7 +155,10 @@ CREATE TABLE items (
 	requests_unknown  INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (job_id, idx)
 );`, `
-ALTER TABLE items ADD COLUMN budget_limit INTEGER NOT NULL DEFAULT 0;`}
+ALTER TABLE items ADD COLUMN budget_limit INTEGER NOT NULL DEFAULT 0;`, `
+ALTER TABLE items ADD COLUMN requests_unrecorded INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN max_requests INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN max_requests_base INTEGER NOT NULL DEFAULT 0;`}
 
 // Store is the jobs database.
 type Store struct {
@@ -298,7 +312,7 @@ func List(s *Store) ([]Job, error) { return s.query(``) }
 
 func (s *Store) query(where string, args ...any) ([]Job, error) {
 	rows, err := s.db.Query(`
-SELECT j.id, j.command, j.params, j.status, j.heartbeat, j.created, j.updated,
+SELECT j.id, j.command, j.params, j.status, j.heartbeat, j.created, j.updated, j.max_requests, j.max_requests_base,
 	COUNT(i.idx),
 	COALESCE(SUM(i.state = 'done'), 0),
 	COALESCE(SUM(i.state = 'done' AND (i.result IS NULL OR i.result = 'null' OR i.result = '[]')), 0),
@@ -323,7 +337,7 @@ GROUP BY j.id ORDER BY j.created DESC, j.id`, args...)
 		var cmd, params string
 		var heartbeat, created, updated int64
 		var safeFailed int
-		if err := rows.Scan(&j.ID, &cmd, &params, &j.Status, &heartbeat, &created, &updated,
+		if err := rows.Scan(&j.ID, &cmd, &params, &j.Status, &heartbeat, &created, &updated, &j.MaxRequests, &j.MaxRequestsBase,
 			&j.Total, &j.Done, &j.NoMatch, &j.Failed, &j.Pending, &safeFailed, &j.Cached, &j.Requests, &j.RequestsReserved, &j.RequestsUnknownFiles, &j.BudgetLimitedFiles); err != nil {
 			return nil, err
 		}
@@ -364,7 +378,7 @@ func deriveStatus(stored string, stale bool, pending, remaining, failed int) str
 
 // Items returns a job's items in input order.
 func (s *Store) Items(id string) ([]Item, error) {
-	rows, err := s.db.Query(`SELECT idx, input, state, result, err, err_code, api_code, safe_retry, cached, requests, requests_reserved, requests_unknown, budget_limit
+	rows, err := s.db.Query(`SELECT idx, input, state, result, err, err_code, api_code, safe_retry, cached, requests, requests_reserved, requests_unknown, budget_limit, requests_unrecorded
 FROM items WHERE job_id = ? ORDER BY idx`, id)
 	if err != nil {
 		return nil, err
@@ -375,7 +389,7 @@ FROM items WHERE job_id = ? ORDER BY idx`, id)
 		var it Item
 		var input string
 		var result sql.NullString
-		if err := rows.Scan(&it.Index, &input, &it.State, &result, &it.Err, &it.ErrCode, &it.APICode, &it.SafeRetry, &it.Cached, &it.Requests, &it.RequestsReserved, &it.RequestsUnknown, &it.BudgetLimit); err != nil {
+		if err := rows.Scan(&it.Index, &input, &it.State, &result, &it.Err, &it.ErrCode, &it.APICode, &it.SafeRetry, &it.Cached, &it.Requests, &it.RequestsReserved, &it.RequestsUnknown, &it.BudgetLimit, &it.Unrecorded); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(input), &it.Input)
@@ -433,8 +447,8 @@ func (s *Store) SaveItem(id string, it Item) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`UPDATE items SET state = ?, result = ?, err = ?, err_code = ?, api_code = ?, safe_retry = ?, cached = ?, requests = ?, requests_reserved = ?, requests_unknown = ?, budget_limit = ?
-WHERE job_id = ? AND idx = ?`, it.State, result, it.Err, it.ErrCode, it.APICode, it.SafeRetry, it.Cached, it.Requests, it.RequestsReserved, it.RequestsUnknown, it.BudgetLimit, id, it.Index)
+	res, err := s.db.Exec(`UPDATE items SET state = ?, result = ?, err = ?, err_code = ?, api_code = ?, safe_retry = ?, cached = ?, requests = ?, requests_reserved = ?, requests_unknown = ?, budget_limit = ?, requests_unrecorded = ?
+WHERE job_id = ? AND idx = ?`, it.State, result, it.Err, it.ErrCode, it.APICode, it.SafeRetry, it.Cached, it.Requests, it.RequestsReserved, it.RequestsUnknown, it.BudgetLimit, it.Unrecorded, id, it.Index)
 	if err != nil {
 		return err
 	}
@@ -533,9 +547,9 @@ func (l *Lease) SaveItem(it Item) error {
 	}
 	l.s.mu.Lock()
 	defer l.s.mu.Unlock()
-	res, err := l.s.db.Exec(`UPDATE items SET state = ?, result = ?, err = ?, err_code = ?, api_code = ?, safe_retry = ?, cached = ?, requests = ?, requests_reserved = ?, requests_unknown = ?, budget_limit = ?
+	res, err := l.s.db.Exec(`UPDATE items SET state = ?, result = ?, err = ?, err_code = ?, api_code = ?, safe_retry = ?, cached = ?, requests = ?, requests_reserved = ?, requests_unknown = ?, budget_limit = ?, requests_unrecorded = ?
 WHERE job_id = ? AND idx = ? AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND owner = ?)`,
-		it.State, result, it.Err, it.ErrCode, it.APICode, it.SafeRetry, it.Cached, it.Requests, it.RequestsReserved, it.RequestsUnknown, it.BudgetLimit,
+		it.State, result, it.Err, it.ErrCode, it.APICode, it.SafeRetry, it.Cached, it.Requests, it.RequestsReserved, it.RequestsUnknown, it.BudgetLimit, it.Unrecorded,
 		l.id, it.Index, l.id, l.owner)
 	if err != nil {
 		return err
@@ -549,6 +563,21 @@ WHERE job_id = ? AND idx = ? AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND own
 	}
 	_, err = l.s.db.Exec(`UPDATE jobs SET updated = ? WHERE id = ?`, ms(l.s.now()), l.id)
 	return err
+}
+
+// SetMaxRequests stores the --max-requests this run was given (0: none)
+// and what the job had used by then, while this process holds the job.
+func (l *Lease) SetMaxRequests(limit, base int) error {
+	l.s.mu.Lock()
+	defer l.s.mu.Unlock()
+	res, err := l.s.db.Exec(`UPDATE jobs SET max_requests = ?, max_requests_base = ? WHERE id = ? AND owner = ?`, limit, base, l.id, l.owner)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return l.takenOver()
+	}
+	return nil
 }
 
 // Clean deletes jobs not updated within olderThan, except running ones,

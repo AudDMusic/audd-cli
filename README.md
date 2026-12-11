@@ -143,13 +143,13 @@ A plain resume sends only the files that are left. Files that failed after their
 
 Running the same batch again while its job is unfinished offers to resume it. Without a terminal it stops with exit 6: pass `--resume` to continue that job, or `--new` to recognize every file again.
 
-Results are cached for each account by file contents, so the same audio under another name is free (`"cached": true`). Audio with no match is sent again after 7 days, and `audd catalog add` drops the cached results of the song it adds. `--no-cache` sends it anyway.
+Results are cached for each API token by file contents, so the same audio under another name is free (`"cached": true`). Audio with no match is sent again after 7 days, and `audd catalog add` drops the cached results of the song it adds. `--no-cache` sends it anyway.
 
 ## Limits and confirmations
 
 - `--dry-run` shows what a command would send and its estimated cost.
 - `--limit` (enterprise) and `--max-files` (batches) are required, except with `--dry-run`, which shows the uncapped plan. There is no unbounded default.
-- `--max-requests N` stops before spending more than N requests; `audd config set max_requests N` makes it the default. A stopped batch can be resumed.
+- `--max-requests N` stops before spending more than N requests; `audd config set max_requests N` makes it the default. A stopped batch can be resumed: `audd jobs resume <id>` continues under what is left of the limit, and with `--max-requests N` the job gets N more requests.
 - Anything that can cost more than one request shows a plan and asks first. Without a terminal it needs `--yes`.
 - Custom catalog uploads (`audd catalog add`) are not counted as requests and are never retried automatically.
 - Payment commands never charge: `audd billing subscribe`, `renew`, and `buy` print a Stripe link that you open and approve yourself.

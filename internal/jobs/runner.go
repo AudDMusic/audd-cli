@@ -170,6 +170,9 @@ type runner struct {
 	lease    *Lease
 	stopOnce sync.Once
 	maxReqs  int
+	// lim is the --max-requests ceiling of this run, and pl its latest plan.
+	lim limit
+	pl  Plan
 
 	// created is set when this run stored a new job; progressed once any
 	// file was sent or finished. A new job that stops before either is
@@ -178,8 +181,107 @@ type runner struct {
 	progressed atomic.Bool
 }
 
+// limit is the --max-requests ceiling of one run.
+type limit struct {
+	n    int    // requests the run may use; 0 is no ceiling, unless usedUp
+	name string // how messages name it: "--max-requests 50"
+	// fromConfig is set when it is the max_requests setting.
+	fromConfig bool
+	// inherited is set when audd jobs resume continues under what is left
+	// of the limit the job's last run was given: of is that limit, and
+	// usedUp is set when nothing is left of it.
+	inherited bool
+	of        int
+	usedUp    bool
+}
+
+// budgetUsed is what a job has taken from --max-requests so far: the
+// requests its files used, the limits sent for files of unknown length,
+// and the reservations of requests that were out when audd died.
+func budgetUsed(items []Item) int {
+	n := 0
+	for _, it := range items {
+		n += it.Requests + it.RequestsReserved + it.Unrecorded
+	}
+	return n
+}
+
+// resolveLimit sets the ceiling of this run. --max-requests on the command
+// line applies to this run. Without it, audd jobs resume continues under
+// what is left of the limit the job's last run was given. Any other run
+// gets the max_requests setting, when there is one.
+func (r *runner) resolveLimit() {
+	f := r.a.Flags
+	switch {
+	case f.MaxRequests > 0 && !f.MaxRequestsFromConfig:
+		r.lim = limit{n: f.MaxRequests, name: f.MaxRequestsName()}
+	case r.opts.ResumeID != "" && r.job != nil && r.job.MaxRequests > 0:
+		left := r.job.MaxRequests - (budgetUsed(r.items) - r.job.MaxRequestsBase)
+		r.lim = limit{n: max(left, 0), inherited: true, of: r.job.MaxRequests, usedUp: left <= 0,
+			name: fmt.Sprintf("what is left of the job's --max-requests %d", r.job.MaxRequests)}
+	case f.MaxRequests > 0:
+		r.lim = limit{n: f.MaxRequests, name: f.MaxRequestsName(), fromConfig: true}
+	default:
+		r.lim = limit{}
+	}
+}
+
+// limitUsedUp is the error when audd jobs resume finds nothing left of the
+// job's --max-requests while the files left need requests.
+func (r *runner) limitUsedUp() error {
+	if !r.lim.usedUp || r.pl.Requests == 0 && !r.pl.Unbounded() {
+		return nil
+	}
+	msg := fmt.Sprintf("job %s has used the %s its --max-requests allows", r.job.ID, output.Plural(r.lim.of, "request"))
+	if !r.pl.Unbounded() {
+		approx := ""
+		if r.pl.Approximate {
+			approx = "≈ "
+		}
+		msg += fmt.Sprintf("; what is left needs %s%s more", approx, output.Thousands(r.pl.Requests))
+	}
+	return output.Errf(output.ExitSafety, "max_requests_reached", fmt.Sprintf("audd jobs resume %s --max-requests N", r.job.ID), "%s", msg)
+}
+
+// keepLimit stores what the job's next audd jobs resume continues under:
+// the --max-requests this run was given, or nothing when the command was
+// typed again without one. The max_requests setting is not kept: every run
+// gets it anyway.
+//
+// Another audd process may have run the job while this one was planning or
+// waiting at the prompt, and given it another limit or none. So a run that
+// continues under the job's limit works out what is left once more, from
+// the limit the job has now, and never gets more than the plan it showed.
+func (r *runner) keepLimit() error {
+	if !r.created {
+		j, err := r.st.Get(r.job.ID)
+		if err != nil {
+			return err
+		}
+		r.job.MaxRequests, r.job.MaxRequestsBase = j.MaxRequests, j.MaxRequestsBase
+	}
+	switch {
+	case r.lim.inherited:
+		shown := r.lim
+		if r.resolveLimit(); !r.lim.inherited || r.lim.n > shown.n {
+			r.lim = shown
+		}
+		return r.limitUsedUp()
+	case r.lim.n > 0 && !r.lim.fromConfig:
+		if err := r.lease.SetMaxRequests(r.lim.n, budgetUsed(r.items)); err != nil {
+			return saveErr(err)
+		}
+	case r.job.MaxRequests > 0:
+		if err := r.lease.SetMaxRequests(0, 0); err != nil {
+			return saveErr(err)
+		}
+	}
+	return nil
+}
+
 func (r *runner) run(ctx context.Context) (app.BatchSummary, error) {
 	a := r.a
+	r.resolveLimit()
 	for i, it := range r.items {
 		switch {
 		case it.State == StatePending,
@@ -194,6 +296,9 @@ func (r *runner) run(ctx context.Context) (app.BatchSummary, error) {
 		}
 	}
 	plan := r.plan()
+	if err := r.limitUsedUp(); err != nil {
+		return app.BatchSummary{JobID: r.jobID()}, err
+	}
 	if r.opts.DryRun {
 		err := PrintDryRun(a.Out, "", r.jobID(), plan.Endpoint, plan,
 			func(w io.Writer) { fmt.Fprintf(w, "Plan: %s.\nNothing was sent (--dry-run).\n", plan.Line()) })
@@ -264,6 +369,10 @@ func (r *runner) run(ctx context.Context) (app.BatchSummary, error) {
 			a.Out.Info("Nothing left to do in job %s: another audd process finished it.", r.job.ID)
 			return r.finish(ctx, StatusDone)
 		}
+	}
+	if err := r.keepLimit(); err != nil {
+		release(StatusStopped)
+		return app.BatchSummary{JobID: r.job.ID}, err
 	}
 	if r.resumed {
 		done := len(r.items) - len(r.todo)
@@ -357,12 +466,13 @@ func (r *runner) plan() Plan {
 		pl.Approximate = pl.Approximate || approx
 	}
 	pl.CostUSD = float64(pl.Requests) * pricePerRequest
-	if max := r.a.Flags.MaxRequests; max > 0 && (pl.Unbounded() || pl.Requests > max) {
-		pl.MaxRequests, pl.MaxRequestsName = max, r.a.Flags.MaxRequestsName()
+	if n := r.lim.n; n > 0 && (pl.Unbounded() || pl.Requests > n) {
+		pl.MaxRequests, pl.MaxRequestsName = n, r.lim.name
 	}
 	if pl.Requests > 0 {
 		pl.RemainingAllowance = remainingAllowance(r.a)
 	}
+	r.pl = pl
 	return pl
 }
 
@@ -370,7 +480,7 @@ func (r *runner) plan() Plan {
 func (r *runner) work(ctx context.Context) string {
 	a := r.a
 	r.stopCh = make(chan struct{})
-	r.maxReqs = a.Flags.MaxRequests
+	r.maxReqs = r.lim.n
 
 	// Requests already sent finish even after Ctrl-C; a second Ctrl-C
 	// abandons them.
@@ -504,6 +614,9 @@ func (r *runner) reserve(i int) (reservation, bool) {
 	est := r.est[i]
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.lim.usedUp {
+		return reservation{}, false
+	}
 	if !r.p.Enterprise {
 		if r.maxReqs > 0 && r.spent+est > r.maxReqs {
 			return reservation{}, false
@@ -583,10 +696,10 @@ func (r *runner) budgetStop() error {
 	reserved := r.reserved
 	r.mu.Unlock()
 	resume := fmt.Sprintf("audd jobs resume %s --max-requests N", r.job.ID)
-	name := r.a.Flags.MaxRequestsName()
+	name := r.lim.name
 	if reserved == 0 {
 		hint := resume
-		if r.a.Flags.MaxRequestsFromConfig {
+		if r.lim.fromConfig {
 			hint += ", or remove the setting with audd config unset max_requests"
 		}
 		return output.Errf(output.ExitSafety, "max_requests_reached", hint,
@@ -658,6 +771,9 @@ func (r *runner) process(runCtx, ctx context.Context, i int) {
 	// so a plain resume must not send it again; --retry-failed does.
 	inFlight := it
 	inFlight.State, inFlight.ErrCode, inFlight.Err = StateFailed, ErrCodeInFlight, inFlightMessage
+	// If the process dies now, the job's --max-requests keeps counting
+	// what this request reserved; saving the outcome takes it back.
+	inFlight.Unrecorded += res.n
 	if err := r.lease.SaveItem(inFlight); err != nil {
 		// Fails closed: nothing is sent unless this process still holds
 		// the job.
