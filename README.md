@@ -10,6 +10,7 @@
 | Python | `pipx install audd-cli` or `uv tool install audd-cli` |
 | macOS (Homebrew) | `brew install auddmusic/tap/audd` |
 | macOS, Linux (script) | `curl -fsSL https://github.com/AudDMusic/audd-cli/releases/latest/download/install.sh \| sh` |
+| Windows (WinGet) | `winget install --id AudD.CLI --exact --source winget` |
 | Windows (Scoop) | `scoop bucket add auddmusic https://github.com/AudDMusic/scoop-bucket` then `scoop install auddmusic/audd` |
 | Windows (installer) | download and run the installer for [x64](https://github.com/AudDMusic/audd-cli/releases/latest/download/audd_windows_amd64.msi) or [ARM64](https://github.com/AudDMusic/audd-cli/releases/latest/download/audd_windows_arm64.msi); it adds `audd` to your PATH |
 | Go | `go install github.com/AudDMusic/audd-cli/cmd/audd@latest` |
