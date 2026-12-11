@@ -260,7 +260,7 @@ func runRecognize(cmd *cobra.Command, a *app.App, f *recognizeFlags, args []stri
 		if sum.Failed > 0 {
 			return &output.Error{
 				Code:    "partial_failure",
-				Message: fmt.Sprintf("%d of the files failed", sum.Failed),
+				Message: fmt.Sprintf("%s of the files failed", output.Thousands(sum.Failed)),
 				Hint:    "audd jobs resume " + sum.JobID + " --retry-failed",
 				Exit:    output.ExitPartial,
 			}

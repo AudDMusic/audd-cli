@@ -61,7 +61,7 @@ func chooseResume(a *app.App, st *Store, opts app.BatchOptions, p Params) (*Job,
 	case opts.DryRun:
 		return nil, nil
 	case a.Out.CanAsk() && !opts.Yes && !a.Flags.Yes:
-		q := fmt.Sprintf("Job %s ran this command before and has %d of %d files left. Resume it?", prev.ID, prev.Remaining, prev.Total)
+		q := fmt.Sprintf("Job %s ran this command before and has %s of %s files left. Resume it?", prev.ID, output.Thousands(prev.Remaining), output.Thousands(prev.Total))
 		if a.Out.Confirm(q, false) == nil {
 			return prev, nil
 		}
@@ -69,7 +69,7 @@ func chooseResume(a *app.App, st *Store, opts app.BatchOptions, p Params) (*Job,
 	}
 	return nil, output.Errf(output.ExitSafety, "resume_available",
 		fmt.Sprintf("run again with --resume (results only for the files left) or --new (recognize everything again), or audd jobs resume %s", prev.ID),
-		"job %s ran these files with the same settings and has %d of %d files left", prev.ID, prev.Remaining, prev.Total)
+		"job %s ran these files with the same settings and has %s of %s files left", prev.ID, output.Thousands(prev.Remaining), output.Thousands(prev.Total))
 }
 
 // RunBatch recognizes many inputs as a resumable job (spec §5): it enforces
@@ -108,7 +108,7 @@ func RunBatch(ctx context.Context, a *app.App, opts app.BatchOptions) (app.Batch
 		if opts.MaxFiles != nil && len(opts.Inputs) > *opts.MaxFiles {
 			return app.BatchSummary{}, output.Errf(output.ExitSafety, "max_files_exceeded",
 				fmt.Sprintf("pass --max-files %d (or --max-files none), or narrow the selection; --dry-run shows the plan", len(opts.Inputs)),
-				"found %d files, more than --max-files %d", len(opts.Inputs), *opts.MaxFiles)
+				"found %s files, more than --max-files %d", output.Thousands(len(opts.Inputs)), *opts.MaxFiles)
 		}
 		p = paramsFromOptions(opts)
 		if opts.Enterprise && opts.Return != "" {
@@ -270,8 +270,8 @@ func (r *runner) run(ctx context.Context) (app.BatchSummary, error) {
 		if !a.Out.IsHuman() {
 			a.Out.Event("event", map[string]any{"event": "job_resumed", "job_id": r.job.ID, "total": len(r.items), "done": done, "to_run": len(r.todo)})
 		}
-		a.Out.Info("Resuming job %s: %d of %d files left. Results from the earlier run are not printed again; audd jobs show %s lists them.",
-			r.job.ID, len(r.todo), len(r.items), r.job.ID)
+		a.Out.Info("Resuming job %s: %s of %s files left. Results from the earlier run are not printed again; audd jobs show %s lists them.",
+			r.job.ID, output.Thousands(len(r.todo)), output.Thousands(len(r.items)), r.job.ID)
 	}
 	if !a.Out.IsHuman() {
 		if !r.resumed { // a resumed job has its job_resumed event instead
@@ -807,8 +807,8 @@ func (r *runner) finish(ctx context.Context, status string) (app.BatchSummary, e
 		if job.Requests != sum.RequestsSpent || job.RequestsReserved != sum.RequestsReserved || job.RequestsUnknownFiles != unknown {
 			used += " (" + RequestsSent(job.Requests, job.RequestsReserved, job.RequestsUnknownFiles, failedRequests(r.items)) + " in the whole job)"
 		}
-		a.Out.Info("Job %s: %d recognized, %d no match, %d failed, %d cached; %s.",
-			job.ID, sum.Recognized, sum.NoMatch, sum.Failed, sum.Cached, used)
+		a.Out.Info("Job %s: %s recognized, %s no match, %s failed, %s cached; %s.",
+			job.ID, output.Thousands(sum.Recognized), output.Thousands(sum.NoMatch), output.Thousands(sum.Failed), output.Thousands(sum.Cached), used)
 	}
 	if n := job.BudgetLimitedFiles; n > 0 {
 		a.Out.Warn("%s may be only partly recognized: --max-requests lowered the limit sent for them. %s",
@@ -822,12 +822,12 @@ func (r *runner) finish(ctx context.Context, status string) (app.BatchSummary, e
 			e.Hint = "audd jobs resume " + job.ID
 		}
 		if job.Pending > 0 {
-			e.Message += fmt.Sprintf(" (%d of %d files not done yet; job %s)", job.Pending, job.Total, job.ID)
+			e.Message += fmt.Sprintf(" (%s of %s files not done yet; job %s)", output.Thousands(job.Pending), output.Thousands(job.Total), job.ID)
 		}
 		return sum, e
 	case status == StatusInterrupted || ctx.Err() != nil:
 		return sum, &output.Error{Code: "interrupted", Exit: ExitInterrupted,
-			Message: fmt.Sprintf("stopped with %d of %d files done; nothing finished is lost", job.Done, job.Total),
+			Message: fmt.Sprintf("stopped with %s of %s files done; nothing finished is lost", output.Thousands(job.Done), output.Thousands(job.Total)),
 			Hint:    "audd jobs resume " + job.ID}
 	case job.Failed > 0:
 		can, cant := RetrySplit(r.items)
@@ -851,7 +851,7 @@ func (r *runner) finish(ctx context.Context, status string) (app.BatchSummary, e
 			hint += "; files over 10 MB fail again the same way, so recognize those with --enterprise --limit N"
 		}
 		return sum, output.Errf(output.ExitPartial, "partial_failure", hint,
-			"%d of %d files failed", job.Failed, job.Total)
+			"%s of %s files failed", output.Thousands(job.Failed), output.Thousands(job.Total))
 	}
 	return sum, nil
 }

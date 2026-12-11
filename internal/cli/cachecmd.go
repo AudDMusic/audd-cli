@@ -52,7 +52,7 @@ paid for twice. Files are matched by their contents, URLs for 24 hours.`,
 				case 1:
 					fmt.Fprintln(w, "Cleared 1 cached result.")
 				default:
-					fmt.Fprintf(w, "Cleared %d cached results.\n", n)
+					fmt.Fprintf(w, "Cleared %s cached results.\n", output.Thousands(n))
 				}
 			})
 		},

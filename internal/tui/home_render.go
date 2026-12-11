@@ -292,8 +292,8 @@ func (b *batchState) view(st output.Styles, w, ht int, running bool) string {
 		out.WriteString("\n")
 	} else if b.summary != nil {
 		s := b.summary
-		out.WriteString(st.Bold.Render(fmt.Sprintf("Job %s: %d recognized, %d no match, %d failed",
-			b.jobID, int(num(s["recognized"])), int(num(s["no_match"])), int(num(s["failed"])))) + "\n")
+		out.WriteString(st.Bold.Render(fmt.Sprintf("Job %s: %s recognized, %s no match, %s failed",
+			b.jobID, output.Thousands(int(num(s["recognized"]))), output.Thousands(int(num(s["no_match"]))), output.Thousands(int(num(s["failed"]))))) + "\n")
 		if n := int(num(s["requests_spent_this_run"])); n > 0 || s["requests_spent_this_run"] != nil {
 			note := output.Plural(n, "request") + " used in this run."
 			if !b.inJobs {

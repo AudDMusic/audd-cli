@@ -251,8 +251,8 @@ func (p PlanText) String() string {
 			plural(p.Files, "file", "files"), plural(p.MaxRequests, "request", "requests"), name,
 			Dollars(cost(p.MaxRequests)), plural(p.UnknownLengthFiles, "URL has", "URLs have"))
 	case p.Capped():
-		fmt.Fprintf(&b, "%s, stops after %d of %s%s (%s), at most $%s at $5 per 1,000 requests, the Indie plan rate",
-			plural(p.Files, "file", "files"), p.MaxRequests, approx, plural(p.Requests, "request", "requests"), name, Dollars(cost(p.MaxRequests)))
+		fmt.Fprintf(&b, "%s, stops after %s of %s%s (%s), at most $%s at $5 per 1,000 requests, the Indie plan rate",
+			plural(p.Files, "file", "files"), output.Thousands(p.MaxRequests), approx, plural(p.Requests, "request", "requests"), name, Dollars(cost(p.MaxRequests)))
 	case p.UnknownLengthFiles > 0:
 		fmt.Fprintf(&b, "%s, requests unknown: %s no known length and no --limit, so the scan is not capped (each 12-second chunk is one request, 300 per hour of audio)",
 			plural(p.Files, "file", "files"), plural(p.UnknownLengthFiles, "URL has", "URLs have"))
@@ -264,7 +264,7 @@ func (p PlanText) String() string {
 		b.WriteString(" on the enterprise endpoint")
 	}
 	if p.CachedFiles > 0 {
-		fmt.Fprintf(&b, "; %d already cached (free)", p.CachedFiles)
+		fmt.Fprintf(&b, "; %s already cached (free)", output.Thousands(p.CachedFiles))
 	}
 	if p.TooLargeFiles > 0 {
 		fmt.Fprintf(&b, "; %s over 10 MB will not be sent, since the standard endpoint does not take them (use --enterprise for those)",
@@ -286,19 +286,31 @@ func cost(requests int) float64 {
 	return math.Round(float64(requests)*PricePerRequestUSD*1000) / 1000
 }
 
-// Dollars shows cents, or tenths of a cent when that is all there is.
+// Dollars shows cents, or tenths of a cent when that is all there is, with
+// the dollars grouped in thousands: "1,250.00".
 func Dollars(v float64) string {
+	s := fmt.Sprintf("%.3f", v)
 	if math.Abs(v*100-math.Round(v*100)) < 1e-9 {
-		return fmt.Sprintf("%.2f", v)
+		s = fmt.Sprintf("%.2f", v)
 	}
-	return fmt.Sprintf("%.3f", v)
+	whole, cents, _ := strings.Cut(s, ".")
+	start := 0
+	if strings.HasPrefix(whole, "-") {
+		start = 1
+	}
+	for i := len(whole) - 3; i > start; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	return whole + "." + cents
 }
 
+// plural counts things the way the rest of audd's text does: "1 file",
+// "250,000 files".
 func plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return strconv.Itoa(n) + " " + many
+	return output.Thousands(n) + " " + many
 }
 
 // FillAllowance adds the account's remaining requests to the plan when the

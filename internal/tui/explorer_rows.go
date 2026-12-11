@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/AudDMusic/audd-cli/internal/app"
+	"github.com/AudDMusic/audd-cli/internal/output"
 )
 
 // column is a list column; width 0 takes the remaining space.
@@ -223,7 +224,7 @@ func jobRows(jobs []JobRow) []row {
 			field := func(k, v string) string { return st.key.Render(fmt.Sprintf("%-10s", k)) + v + "\n" }
 			out := st.title.Render("Job "+j.ID) + "\n\n" +
 				field("Status", j.Status) +
-				field("Done", fmt.Sprintf("%d of %d files, %d failed", j.Done, j.Total, j.Failed)) +
+				field("Done", fmt.Sprintf("%s of %s files, %s failed", output.Thousands(j.Done), output.Thousands(j.Total), output.Thousands(j.Failed))) +
 				field("Created", when(j.Created)) +
 				field("Command", j.BatchCommand())
 			if len(j.Failures) > 0 {

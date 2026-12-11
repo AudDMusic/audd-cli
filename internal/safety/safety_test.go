@@ -259,3 +259,30 @@ func TestPlanTextWithMaxRequests(t *testing.T) {
 		t.Fatalf("under the ceiling: %s", got)
 	}
 }
+
+// Large plans group their digits, as the question that follows the plan
+// does ("Recognize 250,000 files, using 250,000 requests?").
+func TestPlanTextGroupsDigits(t *testing.T) {
+	left := 1250000
+	for _, c := range []struct {
+		plan PlanText
+		want string
+	}{
+		{PlanText{Files: 250000, Requests: 250000, CostUSD: 1250, CachedFiles: 12000, RemainingAllowance: &left},
+			"250,000 files, 250,000 requests ($1,250.00 at $5 per 1,000 requests, the Indie plan rate); 12,000 already cached (free); 1,250,000 requests left this cycle"},
+		{PlanText{Files: 1500, Requests: 250000, CostUSD: 1250, Approximate: true, Enterprise: true, MaxRequests: 5000},
+			"1,500 files, stops after 5,000 of ≈ 250,000 requests (--max-requests 5000), at most $25.00 at $5 per 1,000 requests, the Indie plan rate on the enterprise endpoint; approximate, since some lengths are unknown or estimated from file sizes"},
+		{PlanText{Files: 1200, UnknownLengthFiles: 1200, MaxRequests: 2500000},
+			"1,200 files, stops after 2,500,000 requests (--max-requests 2500000), at most $12,500.00 at $5 per 1,000 requests, the Indie plan rate; without it nothing would cap the scan, since 1,200 URLs have no known length and no --limit"},
+		{PlanText{Files: 999, Requests: 999, CostUSD: 4.995}, "999 files, 999 requests ($4.995 at $5 per 1,000 requests, the Indie plan rate)"},
+	} {
+		if got := c.plan.String(); got != c.want {
+			t.Errorf("got  %q\nwant %q", got, c.want)
+		}
+	}
+	for v, want := range map[float64]string{0.005: "0.005", 0.71: "0.71", 999.995: "999.995", 1000: "1,000.00", 1234567.5: "1,234,567.50", 12500.005: "12,500.005"} {
+		if got := Dollars(v); got != want {
+			t.Errorf("Dollars(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
