@@ -491,7 +491,7 @@ type enterpriseDoc struct {
 	Cached     bool            `json:"cached"`
 	Enterprise bool            `json:"enterprise"`
 	Matches    json.RawMessage `json:"matches"`
-	Tracks     []api.Track     `json:"tracks,omitempty"`
+	Tracks     []api.Track     `json:"tracks,omitzero"` // left out without --tracklist, a list (maybe empty) with it
 }
 
 // trackRow is a track as a CSV/JSONL row.

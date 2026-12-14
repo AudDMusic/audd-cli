@@ -504,6 +504,29 @@ func TestRecognizeEnterprise(t *testing.T) {
 	}
 }
 
+// A scan that finds nothing still answers --tracklist with a list, so a
+// script reads the same document whether or not songs were found.
+func TestRecognizeEnterpriseTracklistWithoutMatches(t *testing.T) {
+	f, dir := setup(t)
+	f.Reply(testutil.EndpointEnterprise, testutil.Success([]any{}))
+	song := audio(t, dir, "talk.mp3", "x")
+	r := run(t, "recognize", song, "--enterprise", "--limit", "1", "--tracklist", "--yes")
+	if r.Code != 0 {
+		t.Fatal(r.Stderr)
+	}
+	doc := decode(t, r.Stdout)
+	if tracks, ok := doc["tracks"].([]any); !ok || len(tracks) != 0 {
+		t.Fatalf("tracks is an empty list: %s", r.Stdout)
+	}
+	if ms, ok := doc["matches"].([]any); !ok || len(ms) != 0 {
+		t.Fatalf("matches is an empty list: %s", r.Stdout)
+	}
+	r = run(t, "recognize", song, "--enterprise", "--limit", "1", "--yes")
+	if _, ok := decode(t, r.Stdout)["tracks"]; ok {
+		t.Fatalf("tracks only with --tracklist: %s", r.Stdout)
+	}
+}
+
 func TestRecognizeEnterpriseConfirmsMultiRequestRuns(t *testing.T) {
 	f, dir := setup(t)
 	song := audio(t, dir, "mix.mp3", strings.Repeat("x", 16000*12*30)) // ≈ 30 chunks
