@@ -941,6 +941,11 @@ func (r *runner) finish(ctx context.Context, status string) (app.BatchSummary, e
 			e.Message += fmt.Sprintf(" (%s of %s files not done yet; job %s)", output.Thousands(job.Pending), output.Thousands(job.Total), job.ID)
 		}
 		return sum, e
+	case (status == StatusInterrupted || ctx.Err() != nil) && job.Status == StatusDone:
+		// The stop came when the last files were already being sent, and
+		// they all finished: a resume would have nothing to run.
+		return sum, &output.Error{Code: "interrupted", Exit: ExitInterrupted,
+			Message: fmt.Sprintf("stopped, but every file was already done (%s of %s); nothing is left to resume", output.Thousands(job.Done), output.Thousands(job.Total))}
 	case status == StatusInterrupted || ctx.Err() != nil:
 		return sum, &output.Error{Code: "interrupted", Exit: ExitInterrupted,
 			Message: fmt.Sprintf("stopped with %s of %s files done; nothing finished is lost", output.Thousands(job.Done), output.Thousands(job.Total)),

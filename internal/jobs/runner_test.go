@@ -180,6 +180,35 @@ func TestInterruptThenResumeDoesNotResend(t *testing.T) {
 	}
 }
 
+// Ctrl-C that arrives when the last files are already being sent stops
+// nothing, so the run does not point at a resume.
+func TestInterruptAfterEverythingWasSentNeedsNoResume(t *testing.T) {
+	f := newFakeAPI(t)
+	ta := newTestApp(t, f, output.FormatJSONL)
+	paths := mkfiles(t, "match-a.mp3", "match-b.mp3")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.onReq = func(n int) {
+		if n == 2 {
+			cancel() // both files are in flight
+		}
+	}
+	sum, err := RunBatch(ctx, ta.App, app.BatchOptions{Inputs: inputs(paths), MaxFiles: nil, Concurrency: 2})
+	if exitOf(err) != ExitInterrupted {
+		t.Fatalf("want exit 130, got %v", err)
+	}
+	var oe *output.Error
+	errors.As(err, &oe)
+	if oe.Hint != "" || !strings.Contains(oe.Message, "every file was already done (2 of 2)") {
+		t.Fatalf("nothing is left to resume: %q, hint %q", oe.Message, oe.Hint)
+	}
+	st, _ := Open()
+	job, _ := st.Get(sum.JobID)
+	st.Close()
+	if job.Status != StatusDone || job.Done != 2 || job.Pending != 0 {
+		t.Fatalf("job after a late interrupt %+v", job)
+	}
+}
+
 func TestIdenticalRunResumesStoppedJob(t *testing.T) {
 	f := newFakeAPI(t)
 	ta := newTestApp(t, f, output.FormatJSONL)
