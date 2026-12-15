@@ -149,7 +149,7 @@ Results are cached for each API token by file contents, so the same audio under 
 
 - `--dry-run` shows what a command would send and its estimated cost.
 - `--limit` (enterprise) and `--max-files` (batches) are required, except with `--dry-run`, which shows the uncapped plan. There is no unbounded default.
-- `--max-requests N` stops before spending more than N requests; `audd config set max_requests N` makes it the default. A stopped batch can be resumed: `audd jobs resume <id>` continues under what is left of the limit, and with `--max-requests N` the job gets N more requests.
+- `--max-requests N` stops before spending more than N requests; `audd config set max_requests N` makes it the default. A stopped batch can be resumed, and `audd jobs resume <id> --max-requests N` gives the job N more requests.
 - Anything that can cost more than one request shows a plan and asks first. Without a terminal it needs `--yes`.
 - Custom catalog uploads (`audd catalog add`) are not counted as requests and are never retried automatically.
 - Payment commands never charge: `audd billing subscribe`, `renew`, and `buy` print a Stripe link that you open and approve yourself.
