@@ -8,6 +8,23 @@ permissions:
   contents: read
 
 jobs:
+  # A token can expire between two releases. Each one is tried here, before
+  # anything is built or anyone is asked for a signature, so a token GitHub
+  # no longer accepts stops the run in its first minute.
+  tokens:
+    name: Check the release tokens
+    runs-on: ubuntu-latest
+    environment: request-signing # holds SIGNING_REPO_TOKEN
+    steps:
+      - uses: actions/checkout@v4
+      - name: GitHub accepts every token, and each can write where it must
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          SIGNING_REPO_TOKEN: ${{ secrets.SIGNING_REPO_TOKEN }}
+        run: python3 scripts/check_release_tokens.py
+
   # Windows signing: build audd.exe with GoReleaser's flags, have it signed
   # with the EV certificate through Mihonarium/signing (one approval per
   # architecture there), and let the GoReleaser hook swap the signed copies
@@ -15,6 +32,7 @@ jobs:
   # SIGNING_REPO_TOKEN the Windows binaries ship unsigned.
   windows-build:
     name: Windows binaries for signing
+    needs: tokens
     runs-on: ubuntu-latest
     environment: request-signing
     outputs:
@@ -197,6 +215,7 @@ jobs:
   # notarized.
   macos-build:
     name: macOS binaries for signing
+    needs: tokens
     runs-on: ubuntu-latest
     outputs:
       sha256-amd64: ${{ steps.build.outputs.sha256-amd64 }}
@@ -363,6 +382,8 @@ jobs:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
       WINDOWS_SIGNING: ${{ needs.windows-build.outputs.signing }}
       MACOS_SIGNING: ${{ needs.macos-sign.outputs.signing }}
+    outputs:
+      publishers: ${{ steps.goreleaser.outcome }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -411,7 +432,13 @@ jobs:
         with:
           name: macos-signed
           path: ${{ runner.temp }}/signed-macos
+      # A channel that fails (Homebrew, Scoop, winget) fails GoReleaser after
+      # the GitHub release is out, and everything from here on needs only the
+      # release. So GoReleaser's own result is held for the "publishers" job
+      # at the end, and the next step stops this job when there is no release.
       - uses: goreleaser/goreleaser-action@v6
+        id: goreleaser
+        continue-on-error: true
         with:
           distribution: goreleaser
           version: "~> v2"
@@ -426,6 +453,19 @@ jobs:
           AUDD_SIGNED_DARWIN_DIR: ${{ env.MACOS_SIGNING == 'true' && format('{0}/signed-macos', runner.temp) || '' }}
           AUDD_DARWIN_AMD64_SHA256: ${{ needs.macos-build.outputs.sha256-amd64 }}
           AUDD_DARWIN_ARM64_SHA256: ${{ needs.macos-build.outputs.sha256-arm64 }}
+      - name: The GitHub release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GORELEASER: ${{ steps.goreleaser.outcome }}
+        run: |
+          draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft || true)
+          if [ "$draft" != "false" ] || [ ! -f dist/artifacts.json ]; then
+            echo "::error::GoReleaser did not publish the GitHub release for $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if [ "$GORELEASER" != "success" ]; then
+            echo "::warning::GoReleaser failed after the GitHub release was published: Homebrew, Scoop, or winget was not updated (its log names the channel). Docker, npm, and PyPI go on."
+          fi
       # GitHub artifact attestations need a public repository (or GitHub
       # Enterprise Cloud); a release cut while private skips them.
       - uses: actions/attest-build-provenance@v2
@@ -444,6 +484,19 @@ jobs:
             dist/metadata.json
             dist/audd_*/audd*
           retention-days: 7
+
+  # GoReleaser's own result, held back in the release job so that a channel
+  # that failed does not stop Docker, npm, and PyPI. This job fails the run
+  # for it.
+  publishers:
+    name: Homebrew, Scoop, and winget updated
+    needs: goreleaser
+    if: ${{ needs.goreleaser.outputs.publishers != 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::GoReleaser failed after publishing the GitHub release: Homebrew, Scoop, or winget was not updated. The log of the release job names the channel."
+          exit 1
 
   docker:
     name: Docker image
