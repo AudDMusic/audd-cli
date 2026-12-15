@@ -47,9 +47,25 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # Owner and times are fixed, so the same commit gives the same archive
+    # bytes whenever the release job runs (scripts/archives_test.go).
+    builds_info:
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
     files:
-      - LICENSE
-      - README.md
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info:
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
 
 checksum:
   name_template: checksums.txt

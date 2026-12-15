@@ -82,8 +82,8 @@ jobs:
           distribution: goreleaser
           version: "~> v2"
           args: release --snapshot --clean --skip=sign,sbom
-      - name: install.sh against the snapshot
-        run: go test -count=1 -v -run TestInstallSnapshot ./scripts/
+      - name: install.sh against the snapshot, and what the archives record
+        run: go test -count=1 -v -run 'TestInstallSnapshot|TestSnapshotArchives' ./scripts/
       - name: Package script tests
         run: |
           node --test scripts/npm-pack.test.mjs
