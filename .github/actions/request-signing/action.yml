@@ -9,9 +9,10 @@ description: >
     - artifact-url: a URL fetchable WITHOUT authentication (public repos /
       presigned URLs only; a private repo's release URLs serve a 404 page).
     - source-run-id + source-artifact: an Actions artifact of a run in THIS
-      repository; the signing workflow fetches it post-approval with its
-      FETCH_TOKEN environment secret (fine-grained PAT, Actions: Read-only
-      on this repo). This is the mode that works from a private repo.
+      repository; the signing workflow fetches it post-approval with a
+      fetch token kept in the signing repository (a fine-grained PAT with
+      Actions: Read-only on this repo). This is the mode that works from a
+      private repo.
   Windows runners only (pwsh + signtool from the preinstalled Windows SDK).
   The calling job must run in the `request-signing` environment so it can
   read the SIGNING_REPO_TOKEN secret.
@@ -183,7 +184,7 @@ runs:
             }
             if ($env:REQSIGN_SRC_RUN) {
                 # Private-source mode: the signing workflow fetches the artifact
-                # post-approval with its FETCH_TOKEN environment secret.
+                # post-approval with the fetch token it keeps for this repository.
                 $dispatchInputs.source_repo     = $env:GITHUB_REPOSITORY
                 $dispatchInputs.source_run_id   = $env:REQSIGN_SRC_RUN
                 $dispatchInputs.source_artifact = $env:REQSIGN_SRC_ART
