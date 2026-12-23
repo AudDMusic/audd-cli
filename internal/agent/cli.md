@@ -26,17 +26,27 @@ against the release's checksums.
 Run it without installing:
 
 ```sh
-npx @audd/cli recognize song.mp3          # Node.js
-uvx audd-cli recognize song.mp3           # Python
+# with Node.js
+npx @audd/cli recognize song.mp3
+
+# with Python
+uvx audd-cli recognize song.mp3
+
+# with Docker
 docker run --rm -e AUDD_API_TOKEN -v "$PWD:/work" ghcr.io/auddmusic/audd-cli recognize song.mp3
 ```
 
 ## Sign in
 
 ```sh
-audd login                      # sign in; fetches your API token for you
-export AUDD_API_TOKEN=your-api-token   # or set the token directly (CI, scripts)
-audd config set token your-api-token   # or store it in the system credential store
+# sign in, which fetches your API token for you
+audd login
+
+# or set the token directly, for example in CI and scripts
+export AUDD_API_TOKEN=your-api-token
+
+# or store it in the system credential store
+audd config set token your-api-token
 ```
 
 The API token is taken from, in order: `--token`, `AUDD_API_TOKEN`,
@@ -140,8 +150,12 @@ instead, so scripts and agents get plain output.
 audd recognize song.mp3
 audd recognize https://audd.tech/example.mp3
 audd recognize song.mp3 --return apple_music,spotify
-audd recognize mix.mp3 --at 1:30                 # send a 12-second clip from 1:30 (needs ffmpeg)
-audd listen                                      # record from the microphone and identify
+
+# send a 12-second clip from 1:30, which needs ffmpeg
+audd recognize mix.mp3 --at 1:30
+
+# record from the microphone and identify
+audd listen
 ```
 
 The standard endpoint analyzes up to the first 12 seconds of audio. Use `--at`
@@ -245,9 +259,16 @@ adds. `--no-cache` sends it anyway; `audd cache clear` empties the cache.
 ```sh
 audd streams add https://radio.example/stream.mp3 --id 1
 audd streams list
-audd now-playing                 # full-screen view with cover art
-audd now-playing --once          # the latest song on each stream
-audd streams watch               # results as they arrive
+
+# a full-screen view with cover art
+audd now-playing
+
+# the latest song on each stream
+audd now-playing --once
+
+# results as they arrive
+audd streams watch
+
 audd streams history --since 24h
 audd streams report --by artist --since 30d
 audd streams export --since 7d --format csv > plays.csv
@@ -294,8 +315,13 @@ or so results for each stream; the CLI uses them to fill short gaps.
 ```sh
 audd streams recorder status
 audd streams recorder stop
-audd streams recorder start --install-service   # start the recorder when you log in
-audd streams record                             # the same recorder in the foreground
+
+# start the recorder when you log in
+audd streams recorder start --install-service
+
+# the same recorder in the foreground
+audd streams record
+
 audd config set streams.background_recorder false
 ```
 
@@ -352,11 +378,20 @@ automatically. Custom catalog access is enabled per account.
 ```sh
 audd account
 audd usage
-audd usage --check --min-remaining 1000     # exit 8 when fewer remain
+
+# exit 8 when fewer remain
+audd usage --check --min-remaining 1000
+
 audd billing plans
-audd billing subscribe <plan>               # prints a payment link
+
+# prints a payment link
+audd billing subscribe <plan>
+
 audd billing buy 10000 --open
-audd token show                             # masked; --reveal prints it
+
+# the token is masked, and --reveal prints it
+audd token show
+
 audd token rotate
 ```
 
@@ -405,10 +440,17 @@ approve in the browser.
 ## Agents
 
 ```sh
-audd agent-setup                 # write a skill or rules file for your coding agent
-audd agent-setup --print         # print it instead
-claude mcp add audd -- audd mcp  # use audd as a local MCP server
-audd docs api                    # the AudD API docs as markdown
+# write a skill or rules file for your coding agent
+audd agent-setup
+
+# print it instead
+audd agent-setup --print
+
+# use audd as a local MCP server
+claude mcp add audd -- audd mcp
+
+# the AudD API docs as markdown
+audd docs api
 ```
 
 `audd mcp` runs a local MCP server over stdio with tools for recognition,

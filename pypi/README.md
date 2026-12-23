@@ -7,9 +7,16 @@ and manage your AudD account from a terminal, a script, or an AI agent.
 This package installs the prebuilt `audd` binary for your system.
 
 ```sh
-uvx audd-cli recognize song.mp3       # run without installing
-pipx install audd-cli                 # or: uv tool install audd-cli
-audd login                            # or get your API token at https://dashboard.audd.io
+# run without installing
+uvx audd-cli recognize song.mp3
+
+# or install the audd command, with pipx or uv
+pipx install audd-cli
+uv tool install audd-cli
+
+# sign in, or get your API token at https://dashboard.audd.io
+audd login
+
 audd recognize song.mp3
 ```
 

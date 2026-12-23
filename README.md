@@ -23,16 +23,24 @@ Every package contains the same single binary for macOS, Linux, and Windows on x
 ### Run it without installing
 
 ```sh
-npx @audd/cli recognize song.mp3          # Node.js
-uvx audd-cli recognize song.mp3           # Python
+# with Node.js
+npx @audd/cli recognize song.mp3
+
+# with Python
+uvx audd-cli recognize song.mp3
+
+# with Docker
 docker run --rm -e AUDD_API_TOKEN -v "$PWD:/work" ghcr.io/auddmusic/audd-cli recognize song.mp3
 ```
 
 ## Quickstart
 
 ```sh
-audd login                               # sign in; audd fetches your API token
-# or: export AUDD_API_TOKEN=your-api-token   (get your token at https://dashboard.audd.io)
+# sign in, and audd fetches your API token
+audd login
+
+# or set your token from https://dashboard.audd.io yourself
+# export AUDD_API_TOKEN=your-api-token
 
 audd recognize song.mp3
 audd recognize https://audd.tech/example.mp3
@@ -112,15 +120,21 @@ The API token is the first of these that is set:
 The standard endpoint analyzes up to the first 12 seconds of audio. To identify a later moment, send a clip from there (needs ffmpeg):
 
 ```sh
-audd recognize mix.mp3 --at 1:30            # a 12-second clip from 1:30
-audd listen                                 # record 10 seconds from the microphone
+# a 12-second clip from 1:30
+audd recognize mix.mp3 --at 1:30
+
+# record 10 seconds from the microphone
+audd listen
 ```
 
 To find every song in a long recording, use the enterprise endpoint. It is billed per 12-second chunk, so it needs `--limit` (chunks per file, or `none`):
 
 ```sh
-audd recognize mix.mp3 --enterprise --limit 20 --dry-run      # see the plan; nothing is sent
-audd recognize mix.mp3 --enterprise --limit 20 --tracklist    # tracks with start and end times
+# see the plan, without sending anything
+audd recognize mix.mp3 --enterprise --limit 20 --dry-run
+
+# tracks with start and end times
+audd recognize mix.mp3 --enterprise --limit 20 --tracklist
 ```
 
 A folder, a glob, several files, or a list on stdin is a batch. Batches need `--max-files` (or `none`), show a plan with the estimated requests and cost, and ask before starting:
@@ -169,9 +183,15 @@ The first time you use a streams command, `audd` starts a recorder in the backgr
 
 ```sh
 audd streams recorder status
-audd streams recorder start --install-service   # start the recorder when you log in
+
+# start the recorder when you log in
+audd streams recorder start --install-service
+
 audd streams recorder stop
-audd streams record                             # the same recorder in the foreground
+
+# the same recorder in the foreground
+audd streams record
+
 audd config set streams.background_recorder false
 ```
 
@@ -202,8 +222,12 @@ For status bars and scripts:
 
 ```sh
 audd now-playing --once
-audd now-playing 1 --format "{{.Artist}} - {{.Title}}"     # a line each time the song changes
-audd now-playing --timeout 1h > plays.jsonl                 # JSON lines when piped
+
+# a line each time the song changes
+audd now-playing 1 --format "{{.Artist}} - {{.Title}}"
+
+# JSON lines when piped
+audd now-playing --timeout 1h > plays.jsonl
 ```
 
 JSON output and `--format` templates include the state of the song (`playing`, `just_played`, or `last_recognized`) with the times that go with it; `audd now-playing --help` lists the fields.
@@ -226,10 +250,18 @@ Cover art is drawn as an image on terminals that support Kitty graphics, iTerm2 
 ```sh
 audd account
 audd usage
-audd usage --check --min-remaining 1000     # exit 8 when fewer requests remain
+
+# exit 8 when fewer requests remain
+audd usage --check --min-remaining 1000
+
 audd billing plans
-audd billing subscribe <plan> --open        # opens a Stripe payment link
-audd token show                             # masked; --reveal prints it
+
+# opens a Stripe payment link
+audd billing subscribe <plan> --open
+
+# the token is masked, and --reveal prints it
+audd token show
+
 audd token rotate
 ```
 
@@ -241,9 +273,14 @@ audd token rotate
 - `audd api <method> key=value...` calls any AudD API method directly.
 
 ```sh
-audd agent-setup                  # write a skill or rules file for Claude Code, Cursor, or Codex
-claude mcp add audd -- audd mcp   # use audd as a local MCP server
-audd docs api                     # the AudD API docs as markdown
+# write a skill or rules file for Claude Code, Cursor, or Codex
+audd agent-setup
+
+# use audd as a local MCP server
+claude mcp add audd -- audd mcp
+
+# the AudD API docs as markdown
+audd docs api
 ```
 
 `audd mcp` is a local MCP server over stdio with tools for recognition, enterprise scans (with a required `limit`), streams, now-playing, custom catalog uploads, usage, account status, and docs. It uses the same token, profile, and limits as the CLI.

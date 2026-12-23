@@ -7,9 +7,15 @@ and manage your AudD account from a terminal, a script, or an AI agent.
 This package installs the prebuilt `audd` binary for your system.
 
 ```sh
-npx @audd/cli recognize song.mp3      # run without installing
-npm install -g @audd/cli              # or install the audd command
-audd login                            # or get your API token at https://dashboard.audd.io
+# run without installing
+npx @audd/cli recognize song.mp3
+
+# or install the audd command
+npm install -g @audd/cli
+
+# sign in, or get your API token at https://dashboard.audd.io
+audd login
+
 audd recognize song.mp3
 ```
 
