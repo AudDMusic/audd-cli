@@ -170,7 +170,7 @@ func TestTrimArgsAndCleanup(t *testing.T) {
 	if filepath.Ext(out) != ".flac" {
 		t.Fatalf("out %q", out)
 	}
-	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "90.500", "-i", "in.mp3", "-t", "12.000", "-vn", "-map", "0:a:0", "-c:a", "flac", out}
+	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "90.500", "-i", "in.mp3", "-t", "12.000", "-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac", out}
 	if got := f.calls[0].Args; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("args\n got %q\nwant %q", got, want)
 	}
@@ -459,5 +459,50 @@ func TestRealFFmpeg(t *testing.T) {
 	cd, ok := Duration(tools, clip)
 	if !ok || cd < 2500*time.Millisecond || cd > 3500*time.Millisecond {
 		t.Fatalf("clip duration %v %v", cd, ok)
+	}
+}
+
+// TestTrimLeavesOutTags checks that a clip holds the sound only. The tags of
+// a video can say where it was filmed.
+func TestTrimLeavesOutTags(t *testing.T) {
+	tools := Find()
+	if tools.FFmpeg == "" || tools.FFprobe == "" {
+		t.Skip("ffmpeg/ffprobe not installed")
+	}
+	dir := t.TempDir()
+	about, src := filepath.Join(dir, "about.txt"), filepath.Join(dir, "tone.mka")
+	text := ";FFMETADATA1\ntitle=Private project\nlocation=+48.8584+002.2945/\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=20\ntitle=Secret chapter\n"
+	if err := os.WriteFile(about, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(tools.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20",
+		"-i", about, "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c:a", "flac", src).CombinedOutput(); err != nil {
+		t.Skipf("cannot generate test audio: %v %s", err, out)
+	}
+	tags := func(path string) string {
+		out, err := exec.Command(tools.FFprobe, "-v", "error", "-show_entries", "format_tags:stream_tags:chapter=id:chapter_tags", "-of", "default", path).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	secrets := []string{"Private project", "48.8584", "Secret chapter"}
+	before := tags(src)
+	clip, cleanup, err := Trim(context.Background(), tools, src, 5*time.Second, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	after := tags(clip)
+	for _, secret := range secrets {
+		if !strings.Contains(before, secret) {
+			t.Fatalf("the test file doesn't hold %q:\n%s", secret, before)
+		}
+		if strings.Contains(after, secret) {
+			t.Errorf("the clip holds %q:\n%s", secret, after)
+		}
+	}
+	if strings.Contains(after, "[CHAPTER]") {
+		t.Errorf("the clip has chapters:\n%s", after)
 	}
 }

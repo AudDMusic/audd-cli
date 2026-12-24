@@ -11,7 +11,9 @@ import (
 )
 
 // Trim cuts dur of audio starting at at from in (a file path or URL) into a
-// temporary FLAC file. Call cleanup when done with outPath.
+// temporary FLAC file. The clip holds the sound only, not the tags of in: in
+// a video, they can say where it was filmed. Call cleanup when done with
+// outPath.
 func Trim(ctx context.Context, t Tools, in string, at, dur time.Duration) (outPath string, cleanup func(), err error) {
 	if at < 0 {
 		return "", nil, output.Errf(output.ExitUsage, "invalid_argument", "", "--at must not be negative")
@@ -29,7 +31,7 @@ func Trim(ctx context.Context, t Tools, in string, at, dur time.Duration) (outPa
 	_, stderr, err := run(ctx, command{Name: t.FFmpeg, Args: []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
 		"-ss", seconds(at), "-i", in, "-t", seconds(dur),
-		"-vn", "-map", "0:a:0", "-c:a", "flac", out,
+		"-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac", out,
 	}})
 	if err != nil {
 		rm()
