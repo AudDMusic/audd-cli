@@ -170,7 +170,7 @@ func TestTrimArgsAndCleanup(t *testing.T) {
 	if filepath.Ext(out) != ".flac" {
 		t.Fatalf("out %q", out)
 	}
-	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "90.500", "-i", "in.mp3", "-t", "12.000", "-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac", out}
+	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "90.500", "-i", "in.mp3", "-t", "12.000", "-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac", "-frame_size", "4096", out}
 	if got := f.calls[0].Args; strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("args\n got %q\nwant %q", got, want)
 	}
@@ -459,6 +459,42 @@ func TestRealFFmpeg(t *testing.T) {
 	cd, ok := Duration(tools, clip)
 	if !ok || cd < 2500*time.Millisecond || cd > 3500*time.Millisecond {
 		t.Fatalf("clip duration %v %v", cd, ok)
+	}
+}
+
+// TestTrimAnywhere checks that a clip can start at any time. Without a frame
+// size, ffmpeg 9.1 takes the length of the first piece of the clip as the block
+// size of the FLAC file, and fails if that's fewer than 16 samples.
+func TestTrimAnywhere(t *testing.T) {
+	tools := Find()
+	if tools.FFmpeg == "" {
+		t.Skip("ffmpeg not installed")
+	}
+	src := filepath.Join(t.TempDir(), "tone.flac")
+	if out, err := exec.Command(tools.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20:sample_rate=8000",
+		"-c:a", "flac", src).CombinedOutput(); err != nil {
+		t.Skipf("cannot generate test audio: %v %s", err, out)
+	}
+	blocks := func(path string) (smallest, largest int) {
+		b, err := os.ReadFile(path)
+		if err != nil || len(b) < 12 {
+			t.Fatalf("no FLAC file: %v, %d bytes", err, len(b))
+		}
+		return int(b[8])<<8 | int(b[9]), int(b[10])<<8 | int(b[11])
+	}
+	// A millisecond is 8 samples here: that's what is left of a block at the start.
+	_, size := blocks(src)
+	at := time.Duration(10*size-8) * time.Second / 8000
+	clip, cleanup, err := Trim(context.Background(), tools, src, at, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if n, ok := flacSamples(clip); !ok || n != 5*8000 {
+		t.Errorf("%d samples, want %d", n, 5*8000)
+	}
+	if smallest, largest := blocks(clip); smallest != 4096 || largest != 4096 {
+		t.Errorf("blocks of %d to %d samples, want 4096", smallest, largest)
 	}
 }
 

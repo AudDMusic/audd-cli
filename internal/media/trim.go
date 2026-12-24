@@ -31,7 +31,9 @@ func Trim(ctx context.Context, t Tools, in string, at, dur time.Duration) (outPa
 	_, stderr, err := run(ctx, command{Name: t.FFmpeg, Args: []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
 		"-ss", seconds(at), "-i", in, "-t", seconds(dur),
-		"-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac", out,
+		"-vn", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "flac",
+		"-frame_size", "4096", // or ffmpeg 9.1 takes the length of the first piece, which can be too short
+		out,
 	}})
 	if err != nil {
 		rm()
